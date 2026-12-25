@@ -14,7 +14,9 @@ jobs:
 
       - name: Unzip Noor Clock Project
         run: |
-          unzip -o "Noor-clock-pwa-apk-ready (2).zip"
+          ZIP_FILE=$(find . -maxdepth 3 -iname "*.zip" | head -n 1)
+          echo "Found ZIP: $ZIP_FILE"
+          unzip -o "$ZIP_FILE"
           cp -r noor-clock/. .
 
       - name: Setup Node.js 20
