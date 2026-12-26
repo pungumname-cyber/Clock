@@ -17,12 +17,11 @@ jobs:
           ZIP_FILE=$(find . -maxdepth 3 -iname "*.zip" | head -n 1)
           echo "Using ZIP: $ZIP_FILE"
           unzip -o "$ZIP_FILE" -d extracted
-          ls -la extracted
-          if [ -d "extracted/noor-clock" ]; then
-            cp -r extracted/noor-clock/. .
-          else
-            cp -r extracted/. .
-          fi
+          SRC_FILE=$(find extracted -name "index.html" | head -n 1)
+          SRC_DIR=$(dirname "$SRC_FILE")
+          echo "Detected project root: $SRC_DIR"
+          cp -r "$SRC_DIR"/. .
+          ls -la
 
       - name: Setup Node.js 20
         uses: actions/setup-node@v4
@@ -40,7 +39,11 @@ jobs:
           mkdir -p www/icons
           cp index.html manifest.json sw.js prayer-engine.js update-checker.js www/ 2>/dev/null || true
           cp icons/* www/icons/ 2>/dev/null || true
-          node -e "const fs=require('fs'); const c=JSON.parse(fs.readFileSync('capacitor.config.json','utf8')); c.webDir='www'; fs.writeFileSync('capacitor.config.json', JSON.stringify(c, null, 2));"
+          if [ -f "capacitor.config.json" ]; then
+            node -e "const fs=require('fs'); const c=JSON.parse(fs.readFileSync('capacitor.config.json','utf8')); c.webDir='www'; fs.writeFileSync('capacitor.config.json', JSON.stringify(c, null, 2));"
+          else
+            printf '{\n  "appId": "com.noorclock.smartislamic",\n  "appName": "Noor Clock",\n  "webDir": "www",\n  "bundledWebRuntime": false,\n  "plugins": { "LocalNotifications": { "smallIcon": "ic_stat_alarm", "iconColor": "#16653e" } }\n}\n' > capacitor.config.json
+          fi
 
       - name: Install Capacitor & Plugins
         run: npm install --legacy-peer-deps
