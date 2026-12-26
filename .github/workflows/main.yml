@@ -1,0 +1,85 @@
+name: Build Noor Clock APK
+
+on:
+  push:
+    branches: [ main, master ]
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Unzip Noor Clock Project
+        run: |
+          ZIP_FILE=$(find . -maxdepth 3 -iname "*.zip" | head -n 1)
+          echo "Found ZIP: $ZIP_FILE"
+          unzip -o "$ZIP_FILE"
+          cp -r noor-clock/. .
+
+      - name: Setup Node.js 20
+        uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: 'temurin'
+          java-version: '17'
+
+      - name: Prepare web assets folder
+        run: |
+          mkdir -p www/icons
+          cp index.html manifest.json sw.js prayer-engine.js update-checker.js www/
+          cp icons/* www/icons/
+          node -e "const fs=require('fs'); const c=JSON.parse(fs.readFileSync('capacitor.config.json','utf8')); c.webDir='www'; fs.writeFileSync('capacitor.config.json', JSON.stringify(c, null, 2));"
+
+      - name: Install Capacitor, Alarms & Native TTS
+        run: npm install --legacy-peer-deps
+
+      - name: Add & Sync Android platform
+        run: |
+          npx cap add android || true
+          npx cap sync android
+          chmod +x android/gradlew
+
+      - name: Copy Native Java Service, Receiver, Audio & Icons
+        run: |
+          mkdir -p android/app/src/main/java/com/noorclock/smartislamic
+          cp android-src/com/noorclock/smartislamic/*.java android/app/src/main/java/com/noorclock/smartislamic/
+          mkdir -p android/app/src/main/res/drawable android/app/src/main/res/raw
+          cp android-res/drawable/ic_stat_alarm.xml android/app/src/main/res/drawable/ic_stat_alarm.xml
+          cp android-res/raw/azan.wav android/app/src/main/res/raw/azan.wav
+          cp icons/icon-48.png android/app/src/main/res/mipmap-mdpi/ic_launcher.png || true
+          cp icons/icon-48.png android/app/src/main/res/mipmap-mdpi/ic_launcher_round.png || true
+          cp icons/icon-72.png android/app/src/main/res/mipmap-hdpi/ic_launcher.png || true
+          cp icons/icon-72.png android/app/src/main/res/mipmap-hdpi/ic_launcher_round.png || true
+          cp icons/icon-96.png android/app/src/main/res/mipmap-xhdpi/ic_launcher.png || true
+          cp icons/icon-96.png android/app/src/main/res/mipmap-xhdpi/ic_launcher_round.png || true
+          cp icons/icon-144.png android/app/src/main/res/mipmap-xxhdpi/ic_launcher.png || true
+          cp icons/icon-144.png android/app/src/main/res/mipmap-xxhdpi/ic_launcher_round.png || true
+          cp icons/icon-192.png android/app/src/main/res/mipmap-xxxhdpi/ic_launcher.png || true
+          cp icons/icon-192.png android/app/src/main/res/mipmap-xxxhdpi/ic_launcher_round.png || true
+
+      - name: Inject Permissions, Service & Receiver into AndroidManifest.xml
+        run: |
+          MANIFEST="android/app/src/main/AndroidManifest.xml"
+          for PERM in SCHEDULE_EXACT_ALARM USE_EXACT_ALARM RECEIVE_BOOT_COMPLETED WAKE_LOCK POST_NOTIFICATIONS FOREGROUND_SERVICE FOREGROUND_SERVICE_MEDIA_PLAYBACK USE_FULL_SCREEN_INTENT RECORD_AUDIO MODIFY_AUDIO_SETTINGS READ_MEDIA_IMAGES READ_MEDIA_VIDEO READ_MEDIA_AUDIO; do
+            grep -q "$PERM" "$MANIFEST" || sed -i "s|<application|<uses-permission android:name=\"android.permission.$PERM\" />\\n    <application|" "$MANIFEST"
+          done
+          if ! grep -q "AzanForegroundService" "$MANIFEST"; then
+            sed -i 's|</application>|        <service android:name=".AzanForegroundService" android:enabled="true" android:exported="false" android:foregroundServiceType="mediaPlayback" />\n        <receiver android:name=".AlarmReceiver" android:enabled="true" android:exported="true"><intent-filter><action android:name="android.intent.action.BOOT_COMPLETED" /></intent-filter></receiver>\n    </application>|' "$MANIFEST"
+          fi
+
+      - name: Build Debug APK
+        working-directory: android
+        run: ./gradlew assembleDebug --no-daemon
+
+      - name: Upload APK Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: NoorClock-Debug-APK
+          path: android/app/build/outputs/apk/debug/app-debug.apk
